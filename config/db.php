@@ -61,13 +61,22 @@ $db->exec("
         max_utilisations INTEGER DEFAULT 999,
         actif INTEGER DEFAULT 1
     );
+
+    CREATE TABLE IF NOT EXISTS password_reset_tokens (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id INTEGER NOT NULL,
+        token_hash TEXT NOT NULL,
+        expires_at TEXT NOT NULL,
+        used_at TEXT,
+        FOREIGN KEY(user_id) REFERENCES users(id)
+    );
 ");
 
 // Configuration email (en dur pour l'instant)
 define('SMTP_HOST', 'smtp.monhébergeur.fr');
 define('SMTP_PORT', 587);
 define('SMTP_USER', 'contact@shopmaster.fr');
-define('SMTP_PASS', 'Azerty1234!');  // TODO: mettre en variable d'environnement
+define('SMTP_PASS', getenv('SMTP_PASS') ?: '');
 define('EMAIL_FROM', 'contact@shopmaster.fr');
 define('SITE_NOM', 'ShopMaster');
 define('SITE_URL', 'https://shopmaster.fr');

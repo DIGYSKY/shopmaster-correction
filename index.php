@@ -1,27 +1,19 @@
 <?php
 
-session_start();
-require_once __DIR__ . '/config/db.php';
-require_once __DIR__ . '/src/helpers.php';
-require_once __DIR__ . '/src/CommandeManager.php';
-require_once __DIR__ . '/src/UserManager.php';
-require_once __DIR__ . '/src/ProduitManager.php';
-require_once __DIR__ . '/src/RapportManager.php';
-
-$um = new UserManager();
-$cm = new CommandeManager();
-$pm = new ProduitManager();
+$container = require __DIR__ . '/bootstrap.php';
+$um = $container['um'];
+$cm = $container['cm'];
+$pm = $container['pm'];
+$rm = $container['rm'];
 
 $action = $_GET['action'] ?? 'accueil';
-$id     = (int)($_GET['id'] ?? 0);
+$id     = (int) ($_GET['id'] ?? 0);
 
-// Routeur artisanal — tout dans un seul switch
 switch ($action) {
 
     case 'accueil':
         $prods = $pm->lister('', '', true);
         $titre = 'Accueil';
-        // Mélange de logique dans le routeur
         $prodsParCategorie = [];
         foreach ($prods as $p) {
             $prodsParCategorie[$p['categorie']][] = $p;
@@ -38,11 +30,12 @@ switch ($action) {
         break;
 
     case 'panier':
-        // Logique panier directement dans le routeur
-        if (!isset($_SESSION['panier'])) $_SESSION['panier'] = [];
+        if (!isset($_SESSION['panier'])) {
+            $_SESSION['panier'] = [];
+        }
         if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-            $pid = (int)($_POST['produit_id'] ?? 0);
-            $qte = (int)($_POST['qte'] ?? 1);
+            $pid = (int) ($_POST['produit_id'] ?? 0);
+            $qte = (int) ($_POST['qte'] ?? 1);
             if ($pid > 0 && $qte > 0) {
                 $p = $pm->getById($pid);
                 if ($p && $p['stock'] >= $qte) {
@@ -52,10 +45,10 @@ switch ($action) {
                     $_SESSION['err'] = 'Stock insuffisant';
                 }
             }
-            header('Location: ?action=panier'); exit;
+            header('Location: ?action=panier');
+            exit;
         }
-        // Calculer le total panier ici — logique métier dans le routeur
-        $totalPanier = 0;
+        $totalPanier  = 0;
         $lignesPanier = [];
         foreach ($_SESSION['panier'] as $pid => $qte) {
             $p = $pm->getById($pid);
@@ -86,11 +79,12 @@ switch ($action) {
             );
             if ($res['ok']) {
                 $_SESSION['panier'] = [];
-                header('Location: ?action=confirmation&ref=' . $res['ref']); exit;
-            } else {
-                $_SESSION['err'] = $res['msg'];
-                header('Location: ?action=panier'); exit;
+                header('Location: ?action=confirmation&ref=' . $res['ref']);
+                exit;
             }
+            $_SESSION['err'] = $res['msg'];
+            header('Location: ?action=panier');
+            exit;
         }
         include __DIR__ . '/templates/checkout.php';
         break;
@@ -99,10 +93,10 @@ switch ($action) {
         if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $res = $um->connecter($_POST['email'] ?? '', $_POST['mdp'] ?? '');
             if ($res['ok']) {
-                header('Location: ?action=mon-compte'); exit;
-            } else {
-                $erreurConnexion = $res['msg'];
+                header('Location: ?action=mon-compte');
+                exit;
             }
+            $erreurConnexion = $res['msg'];
         }
         include __DIR__ . '/templates/connexion.php';
         break;
@@ -111,21 +105,22 @@ switch ($action) {
         if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $res = $um->inscrire($_POST);
             if ($res['ok']) {
-                header('Location: ?action=mon-compte'); exit;
-            } else {
-                $erreur = $res['msg'];
+                header('Location: ?action=mon-compte');
+                exit;
             }
+            $erreur = $res['msg'];
         }
         include __DIR__ . '/templates/inscription.php';
         break;
 
     case 'deconnexion':
         $um->deconnecter();
-        header('Location: ?action=accueil'); exit;
+        header('Location: ?action=accueil');
+        exit;
 
     case 'mon-compte':
         if (!estConnecte()) { header('Location: ?action=connexion'); exit; }
-        $profil = $um->getProfil($_SESSION['user_id']);
+        $profil = $um->getProfil($_SESSION['user_id'], $cm);
         include __DIR__ . '/templates/mon-compte.php';
         break;
 
@@ -133,23 +128,24 @@ switch ($action) {
         if (!estConnecte()) { header('Location: ?action=connexion'); exit; }
         $cmd = $cm->getCommande($id);
         if (!$cmd || $cmd['user_id'] != $_SESSION['user_id']) {
-            echo 'Commande introuvable'; exit;
+            echo 'Commande introuvable';
+            exit;
         }
         $lignes = $cm->getLignes($id);
+        $client = $um->getClientSummary((int) $cmd['user_id']);
         include __DIR__ . '/templates/commande_detail.php';
         break;
 
-    // ── Zone admin (sans vrai contrôle d'accès centralisé) ───────────────────
-
     case 'admin':
         if (!estAdmin()) { echo 'Accès refusé'; exit; }
-        $stats = $cm->getStats();
+        $stats       = $cm->getStats();
+        $top_produit = $pm->getMeilleurVendeur();
         include __DIR__ . '/templates/admin/dashboard.php';
         break;
 
     case 'admin-commandes':
         if (!estAdmin()) { echo 'Accès refusé'; exit; }
-        $filtres  = [
+        $filtres = [
             'statut'      => $_GET['statut']      ?? '',
             'ref'         => $_GET['ref']         ?? '',
             'user_email'  => $_GET['email']       ?? '',
@@ -163,8 +159,7 @@ switch ($action) {
     case 'admin-statut':
         if (!estAdmin()) { echo 'Accès refusé'; exit; }
         if ($id && !empty($_POST['statut'])) {
-            $ok = $cm->changerStatut($id, $_POST['statut']);
-            echo $ok ? 'ok' : 'erreur';
+            echo $cm->changerStatut($id, $_POST['statut']) ? 'ok' : 'erreur';
         }
         break;
 
@@ -173,7 +168,8 @@ switch ($action) {
         if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $res = $pm->sauvegarder($_POST, $id ?: null);
             if ($res['ok']) {
-                header('Location: ?action=admin-produits'); exit;
+                header('Location: ?action=admin-produits');
+                exit;
             }
         }
         $produits = $pm->lister();
@@ -183,10 +179,8 @@ switch ($action) {
 
     case 'admin-rapport':
         if (!estAdmin()) { echo 'Accès refusé'; exit; }
-        $rm    = new RapportManager();
-        $annee = (int)($_GET['annee'] ?? date('Y'));
-        $mois  = (int)($_GET['mois']  ?? date('n'));
-        // Générer directement sans vérification — bloque la page pendant le calcul
+        $annee   = (int) ($_GET['annee'] ?? date('Y'));
+        $mois    = (int) ($_GET['mois']  ?? date('n'));
         $rapport = $rm->genererRapportMensuel($annee, $mois);
         include __DIR__ . '/templates/admin/rapport.php';
         break;

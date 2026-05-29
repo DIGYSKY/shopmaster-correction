@@ -1,83 +1,103 @@
 <?php
 
-// Fonctions utilitaires globales
-// Créées au fur et à mesure des besoins — désolé pour le bazar
-
-function f($montant) {
+function formatMontant(float $montant): string
+{
     return number_format($montant, 2, ',', ' ') . ' €';
 }
 
-function nettoyer($str) {
+/** @deprecated Utiliser formatMontant() */
+function f($montant)
+{
+    return formatMontant((float) $montant);
+}
+
+function nettoyer($str)
+{
     return htmlspecialchars(strip_tags(trim($str)));
 }
 
-function genRef() {
+function genRef()
+{
     return 'CMD-' . strtoupper(substr(md5(uniqid()), 0, 8));
 }
 
-// Vérifie si l'utilisateur est connecté
-function estConnecte() {
+function estConnecte()
+{
     return isset($_SESSION['user_id']) && $_SESSION['user_id'] > 0;
 }
 
-// Vérifie si admin
-function estAdmin() {
+function estAdmin()
+{
     return isset($_SESSION['role']) && $_SESSION['role'] === 'admin';
 }
 
-// Log des erreurs dans un fichier
-function logErreur($msg, $contexte = '') {
+function logErreur($msg, $contexte = '')
+{
     $line = date('Y-m-d H:i:s') . ' | ' . $msg;
-    if ($contexte) $line .= ' | ' . $contexte;
-    file_put_contents(__DIR__ . '/../logs/erreurs.log', $line . PHP_EOL, FILE_APPEND);
+    if ($contexte) {
+        $line .= ' | ' . $contexte;
+    }
+    $logDir = __DIR__ . '/../logs';
+    if (!is_dir($logDir)) {
+        mkdir($logDir, 0755, true);
+    }
+    file_put_contents($logDir . '/erreurs.log', $line . PHP_EOL, FILE_APPEND);
 }
 
-// Calcul TVA — dupliqué depuis CommandeManager, à fusionner un jour
-function calculerTVA($ht, $taux = 0.20) {
+function calculerTVA($ht, $taux = null)
+{
+    $taux = $taux ?? PricingConfig::TVA_RATE;
     return $ht * $taux;
 }
 
-// Calcul TTC
-function htToTtc($ht, $taux = 0.20) {
+function htToTtc($ht, $taux = null)
+{
+    $taux = $taux ?? PricingConfig::TVA_RATE;
     return $ht * (1 + $taux);
 }
 
-// Calcul HT depuis TTC
-function ttcToHt($ttc, $taux = 0.20) {
+function ttcToHt($ttc, $taux = null)
+{
+    $taux = $taux ?? PricingConfig::TVA_RATE;
     return $ttc / (1 + $taux);
 }
 
-// Envoi email simple — copié-collé depuis CommandeManager
-// TODO : centraliser ça quelque part
-function envoyerEmail($dest, $sujet, $corps) {
-    $entetes  = "From: " . EMAIL_FROM . "\r\n";
+function envoyerEmail($dest, $sujet, $corps)
+{
+    global $container;
+    if (isset($container['mailer'])) {
+        return $container['mailer']->send($dest, $sujet, $corps, ['Content-Type' => 'text/html; charset=UTF-8']);
+    }
+    $entetes  = 'From: ' . EMAIL_FROM . "\r\n";
     $entetes .= "MIME-Version: 1.0\r\n";
     $entetes .= "Content-Type: text/html; charset=UTF-8\r\n";
     return mail($dest, $sujet, $corps, $entetes);
 }
 
-// Vérifie qu'une date est valide
-function dateValide($d) {
+function dateValide($d)
+{
     $dt = DateTime::createFromFormat('Y-m-d', $d);
     return $dt && $dt->format('Y-m-d') === $d;
 }
 
-// Tronque un texte
-function tronquer($t, $l = 100) {
+function tronquer($t, $l = 100)
+{
     return strlen($t) > $l ? substr($t, 0, $l) . '...' : $t;
 }
 
-// Calcul des frais de port
-// ATTENTION : cette logique est aussi dans CommandeManager::calculerTotal()
-// Les deux doivent rester synchronisées !
-function fraisPort($total, $mode = 'standard') {
-    if ($total >= 50) return 0;  // Gratuit au-dessus de 50€
-    if ($mode === 'express') return 9.90;
-    return 4.90;
+function fraisPort($total, $mode = 'standard')
+{
+    if ($total >= PricingConfig::FREE_SHIPPING_THRESHOLD) {
+        return 0;
+    }
+    if ($mode === 'express') {
+        return PricingConfig::SHIPPING_EXPRESS;
+    }
+    return PricingConfig::SHIPPING_STANDARD;
 }
 
-// Retourne les statuts possibles d'une commande
-function getStatuts() {
+function getStatuts()
+{
     return [
         'en_attente'  => 'En attente',
         'validee'     => 'Validée',
@@ -89,20 +109,20 @@ function getStatuts() {
     ];
 }
 
-// Couleur HTML pour le badge de statut
-function couleurStatut($s) {
-    switch($s) {
-        case 'validee':    return '#28a745';
-        case 'expediee':   return '#17a2b8';
-        case 'livree':     return '#007bff';
-        case 'annulee':    return '#dc3545';
-        case 'remboursee': return '#fd7e14';
-        default:           return '#6c757d';
-    }
+function couleurStatut($s)
+{
+    return match ($s) {
+        'validee'    => '#28a745',
+        'expediee'   => '#17a2b8',
+        'livree'     => '#007bff',
+        'annulee'    => '#dc3545',
+        'remboursee' => '#fd7e14',
+        default      => '#6c757d',
+    };
 }
 
-// Slugifie un texte pour les URLs
-function slugifier($t) {
+function slugifier($t)
+{
     $t = strtolower($t);
     $t = str_replace(['é','è','ê','ë'], 'e', $t);
     $t = str_replace(['à','â','ä'], 'a', $t);
@@ -112,4 +132,17 @@ function slugifier($t) {
     $t = str_replace(['ç'], 'c', $t);
     $t = preg_replace('/[^a-z0-9]+/', '-', $t);
     return trim($t, '-');
+}
+
+function commandeRetourPossible(array $cmd): bool
+{
+    $dateCommande = strtotime($cmd['date_commande']);
+    $joursEcoules  = (time() - $dateCommande) / PricingConfig::SECONDS_PER_DAY;
+    return $cmd['statut'] === 'livree' && $joursEcoules <= PricingConfig::RETURN_WINDOW_DAYS;
+}
+
+function dateLimiteRetour(array $cmd): string
+{
+    $dateCommande = strtotime($cmd['date_commande']);
+    return date('d/m/Y', $dateCommande + PricingConfig::RETURN_WINDOW_DAYS * PricingConfig::SECONDS_PER_DAY);
 }
