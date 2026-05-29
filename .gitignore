@@ -1,0 +1,5 @@
+shopmaster.db
+logs/*.log
+/tmp/
+*.csv
+*.json
